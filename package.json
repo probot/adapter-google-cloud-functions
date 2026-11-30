@@ -3,9 +3,10 @@
   "version": "0.0.0-development",
   "description": "An extension for running Probot in Google Cloud Functions",
   "main": "index.js",
-  "type": "commonjs",
+  "type": "module",
+  "exports": "./index.js",
   "scripts": {
-    "test": "jest --coverage && standard"
+    "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js --coverage && standard"
   },
   "files": [
     "index.js",
@@ -25,7 +26,7 @@
     "probot": "^14.0.0"
   },
   "engines": {
-    "node": ">= 18.0.0"
+    "node": "^20.18.0 || >= 22.0.0"
   },
   "keywords": [
     "google cloud functions",
