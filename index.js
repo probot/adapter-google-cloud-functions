@@ -42,10 +42,11 @@ module.exports.serverless = appFn => {
     console.log(`Received event ${name}${request.body.action ? ('.' + request.body.action) : ''}`)
     if (name) {
       try {
-        await probot.receive({
+        await probot.webhooks.verifyAndReceive({
           name,
           id,
-          payload: request.body
+          signature: request.get('x-hub-signature-256'),
+          payload: request.rawBody.toString('utf8')
         })
         response.send({
           statusCode: 200,
