@@ -10,8 +10,8 @@
   },
   "files": [
     "index.js",
-    "README.md",
-    "views/*"
+    "cloud-function.js",
+    "README.md"
   ],
   "repository": {
     "type": "git",
