@@ -20,13 +20,31 @@ export default async function cloudFunction (probot, request, response) {
     })
   }
 
+  const rawPayload = request.rawBody?.toString('utf8') ?? ''
+
+  // Verify and parse separately from dispatch so only client errors get HTTP 400,
+  // even if an app handler throws an error carrying its own status.
+  let payload
   try {
-    await probot.webhooks.verifyAndReceive({
-      id,
-      name,
-      signature,
-      payload: request.rawBody.toString('utf8')
-    })
+    if (!rawPayload || !(await probot.webhooks.verify(rawPayload, signature))) {
+      console.error(`Webhook ${id} rejected: signature does not match event payload and secret`)
+      return response.status(400).send({ error: 'Webhook processing failed' })
+    }
+  } catch (err) {
+    // verify() only throws for missing configuration, such as an unset WEBHOOK_SECRET
+    console.error(err)
+    return response.status(500).send({ error: 'Webhook processing failed' })
+  }
+
+  try {
+    payload = JSON.parse(rawPayload)
+  } catch {
+    console.error(`Webhook ${id} rejected: invalid JSON`)
+    return response.status(400).send({ error: 'Webhook processing failed' })
+  }
+
+  try {
+    await probot.webhooks.receive({ id, name, payload })
   } catch (err) {
     console.error(err)
     return response.status(500).send({ error: 'Webhook processing failed' })

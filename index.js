@@ -16,10 +16,8 @@ const sendLoadError = (err, response) => {
  * @param { { probot: import('probot').Probot } } options
  */
 export function createCloudFunction (app, { probot }) {
-  // load app once outside of the function to prevent double
-  // event handlers in case of container reuse
   const appLoaded = probot.load(app)
-  // failures are reported per request; avoid an unhandled rejection before the first one
+  // Report eager load failures on requests, not as unhandled rejections.
   appLoaded.catch(() => {})
 
   return async (request, response) => {

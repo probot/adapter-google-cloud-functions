@@ -88,16 +88,19 @@ describe('adapter-google-cloud-functions', () => {
     expect(response.send).toHaveBeenCalledWith({ error: 'Missing required headers: X-Hub-Signature-256' })
   })
 
-  it.each(['invalid', 'tampered'])('returns HTTP 500 for a delivery with an %s signature or payload', async kind => {
+  it.each(['invalid', 'tampered', 'invalid-json'])('returns HTTP 400 for a delivery with an %s signature or payload', async kind => {
     if (kind === 'invalid') {
       request['x-hub-signature-256'] = `sha256=${createHmac('sha256', 'wrong-secret').update(request.rawBody).digest('hex')}`
+    } else if (kind === 'invalid-json') {
+      request.rawBody = Buffer.from('{')
+      request['x-hub-signature-256'] = `sha256=${createHmac('sha256', process.env.WEBHOOK_SECRET).update(request.rawBody).digest('hex')}`
     } else {
       request.rawBody = Buffer.from('{"installation":{"id":2}}')
     }
 
     await handler(request, response)
     expect(spy).not.toHaveBeenCalled()
-    expect(response.status).toHaveBeenCalledWith(500)
+    expect(response.status).toHaveBeenCalledWith(400)
     expect(response.send).toHaveBeenCalledWith({ error: 'Webhook processing failed' })
   })
 
@@ -109,11 +112,38 @@ describe('adapter-google-cloud-functions', () => {
     expect(response.send).toHaveBeenCalledWith({ error: 'Webhook processing failed' })
   })
 
+  it('returns HTTP 500 when an app handler fails with an error carrying status 400', async () => {
+    spy.mockRejectedValueOnce(Object.assign(new Error('Bad request to GitHub API'), { status: 400 }))
+    await handler(request, response)
+    expect(spy).toHaveBeenCalledTimes(1)
+    expect(response.status).toHaveBeenCalledWith(500)
+    expect(response.send).toHaveBeenCalledWith({ error: 'Webhook processing failed' })
+  })
+
   it('returns HTTP 500 when the app fails to load', async () => {
     handler = adapter.createCloudFunction(() => { throw new Error('Load failed') }, { probot: adapter.createProbot() })
     await handler(request, response)
     expect(response.status).toHaveBeenCalledWith(500)
     expect(response.send).toHaveBeenCalledWith({ error: 'Webhook processing failed' })
+  })
+
+  it('does not retry a failed app load on subsequent requests', async () => {
+    const probot = adapter.createProbot()
+    const load = jest.fn()
+      .mockRejectedValueOnce(new Error('Load failed'))
+      .mockImplementationOnce(app)
+    handler = adapter.createCloudFunction(load, { probot })
+
+    await Promise.all([handler(request, response), handler(request, response)])
+    expect(load).toHaveBeenCalledTimes(1)
+    expect(response.status.mock.calls).toEqual([[500], [500]])
+    expect(spy).not.toHaveBeenCalled()
+
+    await handler(request, response)
+    expect(load).toHaveBeenCalledTimes(1)
+    expect(response.status.mock.calls).toEqual([[500], [500], [500]])
+    expect(response.send).toHaveBeenCalledTimes(3)
+    expect(spy).not.toHaveBeenCalled()
   })
 
   it('rejects missing headers without logging the request', async () => {
