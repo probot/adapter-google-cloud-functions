@@ -5,7 +5,7 @@ A [Probot](https://github.com/probot/probot) extension to make it easier to run 
 ## Usage
 
 ```shell
-$ npm install @probot/serverless-gcf
+$ npm install @probot/adapter-google-cloud-functions
 ```
 
 ```javascript
@@ -18,7 +18,7 @@ export const probot = createCloudFunction(appFn, {
 })
 ```
 
-The app is loaded once when `createCloudFunction()` is called, so event handlers are not registered twice when an instance is reused. All of Probot's exports are re-exported from this package, matching the [AWS Lambda](https://github.com/probot/adapter-aws-lambda-serverless) and [Azure Functions](https://github.com/probot/adapter-azure-functions) adapters.
+App loading starts when `createCloudFunction()` is called and occurs once per handler. If loading fails, requests receive HTTP 500 until a new handler is created. All of Probot's exports are re-exported from this package, matching the [AWS Lambda](https://github.com/probot/adapter-aws-lambda-serverless) and [Azure Functions](https://github.com/probot/adapter-azure-functions) adapters.
 
 The previous `serverless(appFn)` export still works but is deprecated. It creates the Probot instance on the first request, also accepts a module path string, and retries initialization if loading the app fails.
 
@@ -35,12 +35,20 @@ The handler returns:
 
 - HTTP 200 with `{ "ok": true }` after successful processing.
 - HTTP 400 with `{ "error": "Missing required headers: ..." }` when `X-GitHub-Delivery`, `X-GitHub-Event`, or `X-Hub-Signature-256` is missing.
-- HTTP 500 with `{ "error": "Webhook processing failed" }` for app loading, signature verification, or app handler errors. Error details are logged server-side rather than returned to the caller.
+- HTTP 400 with `{ "error": "Webhook processing failed" }` for invalid signatures or invalid JSON.
+- HTTP 500 with `{ "error": "Webhook processing failed" }` for app loading or app handler errors. Error details are logged server-side rather than returned to the caller.
 
 ## Differences from `probot run`
 
 #### Local Development
-Since GCF functions do not start a normal node process, the best way we've found to test this out locally is to use [`serverless-offline`](https://github.com/dherault/serverless-offline). This plugin for the serverless framework emulates AWS Lambda and API Gateway on your local machine, allowing you to continue working from `https://localhost:3000/probot` before deploying your function.
+Use Google's [Functions Framework for Node.js](https://github.com/GoogleCloudPlatform/functions-framework-nodejs) to run the HTTP function locally. With the handler example above saved as `handler.js`, run:
+
+```shell
+npm install --save-dev @google-cloud/functions-framework
+npx functions-framework --source=handler.js --target=probot --port=8080
+```
+
+Provide your Probot environment configuration, then send signed webhook POST requests to `http://localhost:8080/`. The Functions Framework supplies `request.rawBody` for signature verification. This adapter does not serve a homepage at `/probot`; requests without the required webhook headers receive HTTP 400.
 
 #### Long running tasks
 Some Probot Apps that depend on long running processes or intervals will not work with this extension. This is due to the inherent architecture of serverless functions, which are designed to respond to events and stop running as quickly as possible. For longer running apps we recommend using [other deployment options](https://probot.github.io/docs/deployment).
