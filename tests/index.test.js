@@ -161,40 +161,7 @@ describe('adapter-google-cloud-functions', () => {
     }
   })
 
-  describe('deprecated serverless()', () => {
-    it('handles a delivery', async () => {
-      await adapter.serverless(app)(request, response)
-      expect(spy).toHaveBeenCalledTimes(1)
-      expect(response.status).toHaveBeenCalledWith(200)
-      expect(response.send).toHaveBeenCalledWith({ ok: true })
-    })
-
-    it('returns HTTP 500 and retries initialization after an app fails to load', async () => {
-      const load = jest.fn()
-        .mockRejectedValueOnce(new Error('Load failed'))
-        .mockImplementationOnce(app)
-      const handler = adapter.serverless(load)
-
-      await handler(request, response)
-      expect(response.status).toHaveBeenLastCalledWith(500)
-      expect(response.send).toHaveBeenLastCalledWith({ error: 'Webhook processing failed' })
-
-      await handler(request, response)
-      expect(load).toHaveBeenCalledTimes(2)
-      expect(spy).toHaveBeenCalledTimes(1)
-      expect(response.status).toHaveBeenLastCalledWith(200)
-    })
-
-    it('loads an app function from a module path', async () => {
-      globalThis.fixtureSpy = jest.fn()
-      try {
-        await adapter.serverless('./tests/fixtures/app.js')(request, response)
-        expect(globalThis.fixtureSpy).toHaveBeenCalledTimes(1)
-        expect(response.status).toHaveBeenCalledWith(200)
-        expect(response.send).toHaveBeenCalledWith({ ok: true })
-      } finally {
-        delete globalThis.fixtureSpy
-      }
-    })
+  it('does not export the removed serverless API', () => {
+    expect(adapter).not.toHaveProperty('serverless')
   })
 })

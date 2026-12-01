@@ -20,9 +20,28 @@ export const probot = createCloudFunction(appFn, {
 
 App loading starts when `createCloudFunction()` is called and occurs once per handler. If loading fails, requests receive HTTP 500 until a new handler is created. All of Probot's exports are re-exported from this package, matching the [AWS Lambda](https://github.com/probot/adapter-aws-lambda-serverless) and [Azure Functions](https://github.com/probot/adapter-azure-functions) adapters.
 
-The previous `serverless(appFn)` export still works but is deprecated. It creates the Probot instance on the first request, also accepts a module path string, and retries initialization if loading the app fails.
-
 This package is ESM-only and requires Probot 14 and Node.js `^20.18.0 || >= 22.0.0`. CommonJS handlers can still load it with `require()` on Node.js versions that support `require(esm)`.
+
+## Migrating from v1 or v2
+
+The `serverless()` export has been removed. Replace it with `createCloudFunction()` and pass a Probot instance explicitly:
+
+```javascript
+// v1: handler.js (CommonJS)
+const { serverless } = require('@probot/adapter-google-cloud-functions')
+const appFn = require('./index.js')
+module.exports.probot = serverless(appFn)
+```
+
+```javascript
+// v3: handler.js (ESM)
+import { createCloudFunction, createProbot } from '@probot/adapter-google-cloud-functions'
+import appFn from './index.js'
+
+export const probot = createCloudFunction(appFn, { probot: createProbot() })
+```
+
+If you passed a module path string to `serverless()`, import the app function first as shown above. The new handler loads the app once when it is created and does not retry if loading fails. Migrating from v1 also requires upgrading to the Probot and Node.js versions listed above and using ESM or a Node.js version that supports `require(esm)`. For the ESM example, set `"type": "module"` in your package or use a `.mjs` handler, and adjust the app import to match its module format and filename.
 
 ## Configuration
 This package moves the functionality of `probot run` into a handler suitable for usage on Google Cloud Functions. Follow the documentation on [Environment Configuration](https://probot.github.io/docs/configuration/) to setup your app's environment variables. You can add these to `.env`, but for security reasons you may want to use the [gcloud cli](https://cloud.google.com/sdk/gcloud/) or [Serverless Framework](https://github.com/serverless/serverless) to set Environment Variables for the function so you don't have to include any secrets in the deployed package.
