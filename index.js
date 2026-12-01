@@ -2,10 +2,35 @@ import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { createProbot } from 'probot'
-import { template } from './views/probot.js'
+import cloudFunction from './cloud-function.js'
 
-/** @type {Promise<import("probot").Probot> | undefined} */
-let probotPromise
+export * from 'probot'
+
+const sendLoadError = (err, response) => {
+  console.error(err)
+  return response.status(500).send({ error: 'Webhook processing failed' })
+}
+
+/**
+ * @param {import('probot').ApplicationFunction} app
+ * @param { { probot: import('probot').Probot } } options
+ */
+export function createCloudFunction (app, { probot }) {
+  // load app once outside of the function to prevent double
+  // event handlers in case of container reuse
+  const appLoaded = probot.load(app)
+  // failures are reported per request; avoid an unhandled rejection before the first one
+  appLoaded.catch(() => {})
+
+  return async (request, response) => {
+    try {
+      await appLoaded
+    } catch (err) {
+      return sendLoadError(err, response)
+    }
+    return cloudFunction(probot, request, response)
+  }
+}
 
 const resolveAppFunction = async appFnId => {
   const appFnPath = createRequire(join(process.cwd(), 'noop.js')).resolve(appFnId)
@@ -14,69 +39,32 @@ const resolveAppFunction = async appFnId => {
   return mod && mod.__esModule && mod.default ? mod.default : mod
 }
 
-const loadProbot = async appFn => {
-  const probot = createProbot({
-    overrides: {
-      appId: process.env.APP_ID,
-      secret: process.env.WEBHOOK_SECRET
-    }
-  })
+/**
+ * @deprecated Use `createCloudFunction(app, { probot: createProbot() })` instead.
+ * @param {import('probot').ApplicationFunction | string} appFn app function or module path
+ */
+export const serverless = appFn => {
+  /** @type {Promise<import('probot').Probot> | undefined} */
+  let probotPromise
 
-  if (typeof appFn === 'string') {
-    appFn = await resolveAppFunction(appFn)
+  const loadProbot = async () => {
+    const probot = createProbot()
+    await probot.load(typeof appFn === 'string' ? await resolveAppFunction(appFn) : appFn)
+    return probot
   }
 
-  await probot.load(appFn)
-
-  return probot
-}
-
-export const serverless = appFn => {
   return async (request, response) => {
-    // 🤖 A friendly homepage if there isn't a payload
-    if (request.method === 'GET' && request.path === '/probot') {
-      return response.send({
-        statusCode: 200,
-        headers: { 'Content-Type': 'text/html' },
-        body: template
+    let probot
+    try {
+      probotPromise = probotPromise || loadProbot().catch(err => {
+        // allow the next request to retry initialization
+        probotPromise = undefined
+        throw err
       })
+      probot = await probotPromise
+    } catch (err) {
+      return sendLoadError(err, response)
     }
-
-    // Otherwise let's listen handle the payload
-    probotPromise = probotPromise || loadProbot(appFn).catch(err => {
-      probotPromise = undefined
-      throw err
-    })
-    const probot = await probotPromise
-
-    // Determine incoming webhook event type
-    const name = request.get('x-github-event') || request.get('X-GitHub-Event')
-    const id = request.get('x-github-delivery') || request.get('X-GitHub-Delivery')
-
-    // Do the thing
-    console.log(`Received event ${name}${request.body.action ? ('.' + request.body.action) : ''}`)
-    if (name) {
-      try {
-        await probot.webhooks.verifyAndReceive({
-          name,
-          id,
-          signature: request.get('x-hub-signature-256'),
-          payload: request.rawBody.toString('utf8')
-        })
-        response.send({
-          statusCode: 200,
-          body: JSON.stringify({ message: 'Executed' })
-        })
-      } catch (err) {
-        console.error(err)
-        response.send({
-          statusCode: 500,
-          body: JSON.stringify({ message: err })
-        })
-      }
-    } else {
-      console.error(request)
-      response.sendStatus(400)
-    }
+    return cloudFunction(probot, request, response)
   }
 }
