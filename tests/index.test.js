@@ -1,13 +1,14 @@
-const { createHmac } = require('node:crypto')
+import { createHmac } from 'node:crypto'
+import { jest } from '@jest/globals'
 
 describe('serverless-gcf', () => {
   const originalSecret = process.env.WEBHOOK_SECRET
   let spy, handler, response, request
 
-  beforeEach(() => {
+  beforeEach(async () => {
     jest.resetModules()
     process.env.WEBHOOK_SECRET = 'test-secret'
-    const { serverless } = require('../index.js')
+    const { serverless } = await import('../index.js')
     response = { send: jest.fn(), sendStatus: jest.fn() }
     spy = jest.fn()
     handler = serverless(async app => {
@@ -88,5 +89,21 @@ describe('serverless-gcf', () => {
     expect(response.send).not.toHaveBeenCalled()
     expect(spy).not.toHaveBeenCalled()
     expect(response.sendStatus).toHaveBeenCalledWith(400)
+  })
+
+  it('loads an app function from a module path', async () => {
+    globalThis.fixtureSpy = jest.fn()
+    try {
+      jest.resetModules()
+      const { serverless } = await import('../index.js')
+      await serverless('./tests/fixtures/app.js')(request, response)
+      expect(globalThis.fixtureSpy).toHaveBeenCalledTimes(1)
+      expect(response.send).toHaveBeenCalledWith({
+        statusCode: 200,
+        body: JSON.stringify({ message: 'Executed' })
+      })
+    } finally {
+      delete globalThis.fixtureSpy
+    }
   })
 })

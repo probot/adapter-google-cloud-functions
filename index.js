@@ -1,26 +1,37 @@
-const { createProbot } = require('probot')
-const { resolveAppFunction } = require('probot/lib/helpers/resolve-app-function.js')
-const { template } = require('./views/probot.js')
+import { createRequire } from 'node:module'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { createProbot } from 'probot'
+import { template } from './views/probot.js'
 
-/** @type {import("probot").Probot} */
-let probot
+/** @type {Promise<import("probot").Probot> | undefined} */
+let probotPromise
 
-const loadProbot = appFn => {
-  probot = probot || createProbot({
-    id: process.env.APP_ID,
-    secret: process.env.WEBHOOK_SECRET
+const resolveAppFunction = async appFnId => {
+  const appFnPath = createRequire(join(process.cwd(), 'noop.js')).resolve(appFnId)
+  const { default: mod } = await import(pathToFileURL(appFnPath).href)
+  // mod.default is set by transpiled TypeScript/CommonJS modules
+  return mod && mod.__esModule && mod.default ? mod.default : mod
+}
+
+const loadProbot = async appFn => {
+  const probot = createProbot({
+    overrides: {
+      appId: process.env.APP_ID,
+      secret: process.env.WEBHOOK_SECRET
+    }
   })
 
   if (typeof appFn === 'string') {
-    appFn = resolveAppFunction(appFn)
+    appFn = await resolveAppFunction(appFn)
   }
 
-  probot.load(appFn)
+  await probot.load(appFn)
 
   return probot
 }
 
-module.exports.serverless = appFn => {
+export const serverless = appFn => {
   return async (request, response) => {
     // 🤖 A friendly homepage if there isn't a payload
     if (request.method === 'GET' && request.path === '/probot') {
@@ -32,7 +43,11 @@ module.exports.serverless = appFn => {
     }
 
     // Otherwise let's listen handle the payload
-    probot = probot || loadProbot(appFn)
+    probotPromise = probotPromise || loadProbot(appFn).catch(err => {
+      probotPromise = undefined
+      throw err
+    })
+    const probot = await probotPromise
 
     // Determine incoming webhook event type
     const name = request.get('x-github-event') || request.get('X-GitHub-Event')

@@ -1,6 +1,9 @@
-const { name, version } = require(`${process.cwd()}/package`)
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 
-module.exports.template = `
+const { name, version } = JSON.parse(readFileSync(join(process.cwd(), 'package.json'), 'utf8'))
+
+export const template = `
 <!DOCTYPE html>
 <html lang="en" class="height-full">
   <head>
